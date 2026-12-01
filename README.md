@@ -8,11 +8,11 @@ The library is under active development. It supports common Markdown and GFM con
 
 Requires **iOS 17+** and Swift 5.9+. The package has **no third-party dependencies**. The library-owned Rust parser produces a Swift AST through a C bridge; SVG and math rendering use Apple frameworks. The static parser binary is included, so app developers do not need Rust or Cargo.
 
-In Xcode, use **File → Add Package Dependencies**, enter `https://github.com/JackCaow/ios-smooth-markdown`, choose **0.6.1** or later, and add the **SmoothMarkdown** product to your app target. For a `Package.swift`:
+In Xcode, use **File → Add Package Dependencies**, enter `https://github.com/JackCaow/ios-smooth-markdown`, choose **0.6.2** or later, and add the **SmoothMarkdown** product to your app target. For a `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/JackCaow/ios-smooth-markdown", from: "0.6.1")
+    .package(url: "https://github.com/JackCaow/ios-smooth-markdown", from: "0.6.2")
 ],
 targets: [
     .target(name: "YourApp", dependencies: [
@@ -50,6 +50,8 @@ Version `0.3.3` measures non-scrollable readers eagerly so their first mounted h
 Version `0.3.4` keeps the non-scrollable reader’s full intrinsic height when its host proposes a compressed height.
 
 Version `0.3.5` adds opt-in [highlight, superscript and numeric subscript plugins](docs/inline-formatting-plugins.md), configurable [HTML small text and inline/list disclosures](docs/html-readable-content.md). Existing custom plugin builders retain priority; code literals and original source remain preserved.
+
+Version `0.6.2` adds opt-in streaming tail-line shimmer to the SwiftPM reader.
 
 Version `0.6.1` preserves word-level change ranges and multiline syntax colors across missing-newline annotations in unified diffs.
 
