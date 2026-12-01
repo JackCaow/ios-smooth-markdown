@@ -24,6 +24,7 @@ s:14SmoothMarkdown06StreamB4ViewV15onTextLongPressyyyccSgvp | @MainActor let onT
 s:14SmoothMarkdown06StreamB4ViewV15resourceOptionsAA0b8ResourceF0Vvp | @MainActor var resourceOptions: MarkdownResourceOptions { get }
 s:14SmoothMarkdown06StreamB4ViewV16codeBlockOptionsAA04CodefG0Vvp | @MainActor let codeBlockOptions: CodeBlockOptions
 s:14SmoothMarkdown06StreamB4ViewV19selectionControllerAA0a9SelectionF0CSgvp | @MainActor let selectionController: SmoothSelectionController?
+s:14SmoothMarkdown06StreamB4ViewV20streamingTailShimmeryACyxGSbF | @MainActor func streamingTailShimmer(_ enabled: Bool = true) -> StreamMarkdownView<Chunks>
 s:14SmoothMarkdown06StreamB4ViewV21useEnhancedComponentsSbvp | @MainActor let useEnhancedComponents: Bool
 s:14SmoothMarkdown06StreamB4ViewV22onImageTapWithMetadataySS_SSSgAEtcSgvp | @MainActor let onImageTapWithMetadata: ((String, String?, String?) -> Void)?
 s:14SmoothMarkdown06StreamB4ViewV25enableCrossBlockSelectionSbvp | @MainActor let enableCrossBlockSelection: Bool

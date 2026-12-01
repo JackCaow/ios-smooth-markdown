@@ -6,8 +6,13 @@ root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument('--update', action='store_true')
 args = parser.parse_args()
-modules = root/'.build/debug/Modules'
-if not modules.exists():
+products = Path(subprocess.check_output(
+    ['swift', 'build', '--show-bin-path'], cwd=root, text=True
+).strip())
+modules = next((path for path in (products/'Modules', products)
+                if all((path/f'{name}.swiftmodule').exists()
+                       for name in ('SmoothMarkdownCore', 'SmoothMarkdown'))), None)
+if modules is None:
     raise SystemExit('Run swift build first')
 sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
 rows = set()

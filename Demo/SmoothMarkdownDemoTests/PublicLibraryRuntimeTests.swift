@@ -32,6 +32,72 @@ final class PublicLibraryRuntimeTests: XCTestCase {
         XCTAssertTrue(text.contains("LATEST COMPLETE"))
     }
 
+    func testStreamingShimmerFollowsWrappedProseAndStops() async throws {
+        for inlineCode in [false, true] {
+            if !inlineCode {
+                guard #available(iOS 18, *) else { continue }
+            }
+            let first = "Previous paragraph.\n\nThis " + (inlineCode ? "`sample`" : "**sample**") +
+                " is a streaming paragraph that wraps at the actual width of a narrow reader."
+            let extensionText = " Then it grows by enough words to wrap into another visual line."
+            let stream = AsyncStream<String>.makeStream()
+            let motion = RuntimeShimmerMotion()
+            let finished = expectation(description: "Final source published")
+            let host = RuntimeHost(RuntimeShimmerFixture(chunks: stream.stream, motion: motion,
+                onComplete: { source in
+                    XCTAssertEqual(source, first + extensionText)
+                    finished.fulfill()
+                }))
+            defer { host.close() }
+
+            stream.continuation.yield(first)
+            try await Task.sleep(for: .milliseconds(300))
+            host.settle()
+            let active = captureProse(host, as: "Active")
+            motion.enabled = false
+            try await Task.sleep(for: .milliseconds(150))
+            host.settle()
+            let disabled = captureProse(host, as: "Disabled")
+            assertOnlyFinalVisualLineChanges(active: active, still: disabled)
+
+            motion.enabled = true
+            stream.continuation.yield(extensionText)
+            try await Task.sleep(for: .milliseconds(300))
+            host.settle()
+            let grown = captureProse(host, as: "Wrapped")
+            stream.continuation.finish()
+            await fulfillment(of: [finished], timeout: 10)
+            host.settle()
+            let completed = captureProse(host, as: "Completed")
+            assertOnlyFinalVisualLineChanges(active: grown, still: completed)
+            let previousEnd = try XCTUnwrap(disabled.lastIndex(where: { $0 > 0 }))
+            XCTAssertGreaterThan(try XCTUnwrap(completed.lastIndex(where: { $0 > 0 })), previousEnd)
+            XCTAssertTrue(grown[0...previousEnd].elementsEqual(completed[0...previousEnd]),
+                          "The old tail returned to its original color after wrapping")
+        }
+    }
+
+    private func captureProse(_ host: RuntimeHost, as name: String) -> [Int] {
+        let image = host.image()
+        let attachment = XCTAttachment(image: image)
+        attachment.name = name
+        add(attachment)
+        return host.proseInkRows(in: image)
+    }
+
+    private func assertOnlyFinalVisualLineChanges(active: [Int], still: [Int],
+                                                  file: StaticString = #filePath, line: UInt = #line) {
+        let ink = still.indices.filter { still[$0] > 0 }
+        let finalLineStart = Array(zip(ink, ink.dropFirst())).last { $1 - $0 > 6 }?.1
+        let changed = active.indices.filter { active[$0] != still[$0] }
+        XCTAssertFalse(changed.isEmpty, "Expected painted shimmer in the active stream", file: file, line: line)
+        if let firstChange = changed.first, let lastChange = changed.last, let finalLineStart, let lastInk = ink.last {
+            XCTAssertGreaterThanOrEqual(firstChange, finalLineStart, file: file, line: line)
+            XCTAssertLessThanOrEqual(lastChange, lastInk, file: file, line: line)
+        }
+        XCTAssertNotNil(finalLineStart, "The fixture must have multiple visual lines", file: file, line: line)
+    }
+
     func testPackagedIncrementalStreamRendersStableBlocksAndLatestTail() throws {
         for selectable in [false, true] {
             let session = StreamMarkdownRenderSession()
@@ -272,6 +338,23 @@ private struct RuntimeColorBuilder: MarkdownWidgetBuilder {
 }
 
 @MainActor
+private final class RuntimeShimmerMotion: ObservableObject {
+    @Published var enabled = true
+}
+
+private struct RuntimeShimmerFixture: View {
+    let chunks: AsyncStream<String>
+    @ObservedObject var motion: RuntimeShimmerMotion
+    let onComplete: (String) -> Void
+
+    var body: some View {
+        StreamMarkdownView(chunks: chunks, throttleMillis: 0, onComplete: onComplete, scrollable: false)
+            .streamingTailShimmer(motion.enabled)
+            .frame(width: 190, height: 520, alignment: .topLeading)
+    }
+}
+
+@MainActor
 private final class RuntimeHost {
     let window: UIWindow
     let controller: UIHostingController<AnyView>
@@ -293,6 +376,21 @@ private final class RuntimeHost {
     }
     func image() -> UIImage {
         UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+    }
+    func proseInkRows(in screenshot: UIImage) -> [Int] {
+        let image = screenshot.cgImage!
+        let rowBytes = image.width * 4
+        let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+            bytesPerRow: rowBytes, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
+        return (image.height / 8 ..< image.height * 3 / 4).map { y in
+            (image.width / 4 ..< image.width * 3 / 4).reduce(0) { ink, x in
+                let value = Int(pixels[y * rowBytes + x * 4])
+                return ink + (value < 245 ? 255 - value : 0)
+            }
+        }
     }
     func greenPixels() -> Int { pixels { red, green, blue in green > 200 && red < 80 && blue < 80 } }
     func redPixels() -> Int { pixels { red, green, blue in red > 200 && green < 80 && blue < 80 } }

@@ -32,6 +32,7 @@ public struct SmoothMarkdownView: View {
     @ObservedObject private var observedPlugins: ParserPluginRegistry
     @ObservedObject private var observedBuilders: BuilderRegistry
     @Environment(\.markdownStreamSnapshot) private var streamSnapshot
+    @Environment(\.markdownStreamingTailShimmer) private var streamTailShimmer
     @Environment(\.markdownResources) private var inheritedResources
     @Environment(\.markdownStrings) private var inheritedStrings
     private let configuredResources: MarkdownResourceOptions?
@@ -192,8 +193,9 @@ public struct SmoothMarkdownView: View {
     }
 
     private var legacyBlockContent: some View {
-        ForEach(Array(DetailsSyntax.sections(markdown, enableInlineHTML: enableHTML).enumerated()), id: \.offset) { _, section in
-            detailsSection(section)
+        let sections = DetailsSyntax.sections(markdown, enableInlineHTML: enableHTML)
+        return ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
+            detailsSection(section, isStreamTail: streamTailShimmer && index == sections.count - 1)
         }
     }
 
@@ -413,9 +415,10 @@ public struct SmoothMarkdownView: View {
     }
 
     private func block(_ node: Markup, alignment: TextAlignment? = nil,
-                       onSelectSurroundingContent: (() -> Void)? = nil) -> AnyView {
+                       onSelectSurroundingContent: (() -> Void)? = nil,
+                       isStreamTail: Bool = false) -> AnyView {
         AnyView(blockContent(node, alignment: alignment,
-                             onSelectSurroundingContent: onSelectSurroundingContent))
+                             onSelectSurroundingContent: onSelectSurroundingContent, isStreamTail: isStreamTail))
     }
 
     private func hasCustomBuilder(_ node: Markup) -> Bool {
@@ -523,11 +526,12 @@ public struct SmoothMarkdownView: View {
     }
 
     @ViewBuilder
-    private func detailsSection(_ section: DetailsSyntax.Section) -> some View {
+    private func detailsSection(_ section: DetailsSyntax.Section, isStreamTail: Bool = false) -> some View {
         switch section {
         case let .markdown(source):
-            ForEach(Array(pluginSections(source).enumerated()), id: \.offset) { _, item in
-                pluginSection(item)
+            let sections = pluginSections(source)
+            ForEach(Array(sections.enumerated()), id: \.offset) { index, item in
+                pluginSection(item, isStreamTail: isStreamTail && index == sections.count - 1)
             }
         case let .details(details):
             let node = MarkdownExtensionNode.details(summary: details.summary, content: details.content,
@@ -541,20 +545,23 @@ public struct SmoothMarkdownView: View {
     }
 
     @ViewBuilder
-    private func pluginSection(_ section: PluginBlockSyntax.Section) -> some View {
+    private func pluginSection(_ section: PluginBlockSyntax.Section, isStreamTail: Bool) -> some View {
         switch section {
         case let .markdown(source):
-            ForEach(Array(FootnoteSyntax.sections(source).enumerated()), id: \.offset) { _, item in
-                footnoteSection(item)
+            let sections = FootnoteSyntax.sections(source)
+            ForEach(Array(sections.enumerated()), id: \.offset) { index, item in
+                footnoteSection(item, isStreamTail: isStreamTail && index == sections.count - 1)
             }
         case let .parsed(document):
             #if os(iOS)
-            ForEach(Array(ReaderSelectionGroup.group(document.children,
+            let groups = ReaderSelectionGroup.group(document.children,
                 enableHTML: enableHTML, plugins: plugins,
                 enabled: enableCrossBlockSelection && !voiceOverEnabled && (selectable || onTextLongPress != nil),
                 allowCodeBlocks: codeBuilder == nil && codeBlockOptions.showCopyButton,
-                hasCustomBuilder: containsCustomBlockBuilder).enumerated()), id: \.offset) { index, group in
-                readerGroup(group).id(streamGroupID(group, fallback: index))
+                hasCustomBuilder: containsCustomBlockBuilder)
+            ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
+                readerGroup(group, isStreamTail: isStreamTail && index == groups.count - 1)
+                    .id(streamGroupID(group, fallback: index))
             }
             #else
             ForEach(Array(document.children.enumerated()), id: \.offset) { index, node in
@@ -566,15 +573,16 @@ public struct SmoothMarkdownView: View {
     }
 
     @ViewBuilder
-    private func footnoteSection(_ section: FootnoteSyntax.Section) -> some View {
+    private func footnoteSection(_ section: FootnoteSyntax.Section, isStreamTail: Bool = false) -> some View {
         switch section {
         case let .markdown(source):
             #if os(iOS)
             if enableCrossBlockSelection && !voiceOverEnabled && (selectable || onTextLongPress != nil) {
-                readerMathSection(source)
+                readerMathSection(source, isStreamTail: isStreamTail)
             } else {
-                ForEach(Array(MathSyntax.sections(source).enumerated()), id: \.offset) { _, item in
-                    mathSection(item)
+                let sections = MathSyntax.sections(source)
+                ForEach(Array(sections.enumerated()), id: \.offset) { index, item in
+                    mathSection(item, isStreamTail: isStreamTail && index == sections.count - 1)
                 }
             }
             #else
@@ -602,20 +610,21 @@ public struct SmoothMarkdownView: View {
     }
 
     @ViewBuilder
-    private func readerMathSection(_ source: String) -> some View {
+    private func readerMathSection(_ source: String, isStreamTail: Bool) -> some View {
         let items: [ReaderBlockRangeDocument.Item] = MathSyntax.sections(source).flatMap { section in
             switch section {
             case let .markdown(markdown): return Array(parse(markdown).children).map(ReaderBlockRangeDocument.Item.markup)
             case let .block(latex): return [.displayMath(latex)]
             }
         }
-        ForEach(Array(ReaderMathSelectionGroup.group(items, enableHTML: enableHTML,
-                                                     plugins: plugins,
-                                                     allowCodeBlocks: codeBuilder == nil && codeBlockOptions.showCopyButton,
-                                                     hasCustomBuilder: containsCustomBlockBuilder,
-                                                     hasCustomDisplayMath: { extensionBuilder(.blockMath($0)) != nil }).enumerated()), id: \.offset) { _, group in
+        let groups = ReaderMathSelectionGroup.group(items, enableHTML: enableHTML,
+                                                    plugins: plugins,
+                                                    allowCodeBlocks: codeBuilder == nil && codeBlockOptions.showCopyButton,
+                                                    hasCustomBuilder: containsCustomBlockBuilder,
+                                                    hasCustomDisplayMath: { extensionBuilder(.blockMath($0)) != nil })
+        ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
             switch group {
-            case let .legacy(legacy): readerGroup(legacy)
+            case let .legacy(legacy): readerGroup(legacy, isStreamTail: isStreamTail && index == groups.count - 1)
             case let .math(latex): standaloneBlockMath(latex)
             case let .bridge(items):
                 if let document = ReaderBlockRangeDocument(items, enableHTML: enableHTML, plugins: plugins) {
@@ -634,17 +643,18 @@ public struct SmoothMarkdownView: View {
     #endif
 
     @ViewBuilder
-    private func mathSection(_ section: MathSyntax.Section) -> some View {
+    private func mathSection(_ section: MathSyntax.Section, isStreamTail: Bool = false) -> some View {
         switch section {
         case let .markdown(source):
             #if os(iOS)
-            ForEach(Array(ReaderSelectionGroup.group(Array(parse(source).children),
-                                                      enableHTML: enableHTML, plugins: plugins,
-                                                      enabled: enableCrossBlockSelection && !voiceOverEnabled &&
-                                                          (selectable || onTextLongPress != nil),
-                                                      allowCodeBlocks: codeBuilder == nil && codeBlockOptions.showCopyButton,
-                                                      hasCustomBuilder: containsCustomBlockBuilder).enumerated()), id: \.offset) { _, group in
-                readerGroup(group)
+            let groups = ReaderSelectionGroup.group(Array(parse(source).children),
+                                                    enableHTML: enableHTML, plugins: plugins,
+                                                    enabled: enableCrossBlockSelection && !voiceOverEnabled &&
+                                                        (selectable || onTextLongPress != nil),
+                                                    allowCodeBlocks: codeBuilder == nil && codeBlockOptions.showCopyButton,
+                                                    hasCustomBuilder: containsCustomBlockBuilder)
+            ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
+                readerGroup(group, isStreamTail: isStreamTail && index == groups.count - 1)
             }
             #else
             ForEach(Array(parse(source).children.enumerated()), id: \.offset) { _, node in block(node) }
@@ -661,14 +671,14 @@ public struct SmoothMarkdownView: View {
 
     #if os(iOS)
     @ViewBuilder
-    private func readerGroup(_ group: ReaderSelectionGroup) -> some View {
+    private func readerGroup(_ group: ReaderSelectionGroup, isStreamTail: Bool = false) -> some View {
         switch group {
         case let .selectable(nodes):
             if let document = ReaderSelectionDocument.compose(nodes, enableHTML: enableHTML, plugins: plugins) {
                 ReaderSelectionTextView(document: document, styleSheet: styleSheet,
                                         onLinkTap: onLinkTap, onTextLongPress: onTextLongPress,
                                         selectable: selectable, onCharacterTap: nil,
-                                        useEnhancedComponents: useEnhancedComponents)
+                                        useEnhancedComponents: useEnhancedComponents, isStreamTail: isStreamTail)
             }
         case let .blockBridge(nodes):
             if let bridge = ReaderBlockRangeDocument(nodes, enableHTML: enableHTML, plugins: plugins) {
@@ -708,9 +718,9 @@ public struct SmoothMarkdownView: View {
                 ReaderSelectionTextView(document: document, styleSheet: styleSheet,
                                         onLinkTap: onLinkTap, onTextLongPress: onTextLongPress,
                                         selectable: selectable, onCharacterTap: nil,
-                                        useEnhancedComponents: useEnhancedComponents)
+                                        useEnhancedComponents: useEnhancedComponents, isStreamTail: isStreamTail)
             } else {
-                block(node)
+                block(node, isStreamTail: isStreamTail)
             }
         }
     }
@@ -780,7 +790,8 @@ public struct SmoothMarkdownView: View {
 
     @ViewBuilder
     private func blockContent(_ node: Markup, alignment: TextAlignment? = nil,
-                              onSelectSurroundingContent: (() -> Void)? = nil) -> some View {
+                              onSelectSurroundingContent: (() -> Void)? = nil,
+                              isStreamTail: Bool) -> some View {
         if let builder = builderRegistry?.findBuilder(node) {
             builder.build(node, context: renderContext(alignment: alignment))
         } else if let plugin = node as? SharedBlockPluginMarkup {
@@ -802,7 +813,7 @@ public struct SmoothMarkdownView: View {
                             .frame(width: tokens.barWidth, height: headingBarHeight(heading.level))
                             .accessibilityHidden(true)
                     }
-                    inlineView(heading)
+                    inlineView(heading, isStreamTail: isStreamTail)
                         .font(resolvedHeadingFont(heading.level))
                         .lineSpacing(tokenLineSpacing(headingLevel: heading.level))
                         .foregroundColor(styleSheet.headingColor ?? styleSheet.textColor)
@@ -840,10 +851,12 @@ public struct SmoothMarkdownView: View {
                     ReaderSelectionTextView(document: document, styleSheet: styleSheet,
                                             onLinkTap: onLinkTap, onTextLongPress: onTextLongPress,
                                             selectable: selectable, onCharacterTap: nil,
-                                            useEnhancedComponents: useEnhancedComponents)
+                                            useEnhancedComponents: useEnhancedComponents, isStreamTail: isStreamTail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    inlineView(paragraph).font(styleSheet.designTokens.typography.paragraph.map { tokenFont($0, relativeTo: styleSheet.readerParagraphTextStyle) } ?? styleSheet.paragraphFont ?? .body).lineSpacing(tokenLineSpacing())
+                    inlineView(paragraph, isStreamTail: isStreamTail)
+                        .font(styleSheet.designTokens.typography.paragraph.map { tokenFont($0, relativeTo: styleSheet.readerParagraphTextStyle) } ?? styleSheet.paragraphFont ?? .body)
+                        .lineSpacing(tokenLineSpacing())
                         .multilineTextAlignment(alignment ?? .leading)
                         .frame(maxWidth: .infinity, alignment: frameAlignment(alignment))
                         .markdownTextSelection(selectable)
@@ -869,14 +882,14 @@ public struct SmoothMarkdownView: View {
             }
         } else if let quote = node as? BlockQuote {
             blockquote(enhanced: useEnhancedComponents) {
-                ForEach(Array(quote.children.enumerated()), id: \.offset) { _, child in
-                    block(child, alignment: alignment)
+                ForEach(Array(quote.children.enumerated()), id: \.offset) { index, child in
+                    block(child, alignment: alignment, isStreamTail: isStreamTail && index == quote.childCount - 1)
                 }
             }
         } else if let ordered = node as? OrderedList {
-            list(ordered, start: Int(ordered.startIndex))
+            list(ordered, start: Int(ordered.startIndex), isStreamTail: isStreamTail)
         } else if let unordered = node as? UnorderedList {
-            list(unordered, start: nil)
+            list(unordered, start: nil, isStreamTail: isStreamTail)
         } else if let table = node as? Markdown.Table {
             tableView(table)
         } else if node is ThematicBreak {
@@ -1052,7 +1065,7 @@ public struct SmoothMarkdownView: View {
     }
 
     @ViewBuilder
-    private func list(_ node: Markup, start: Int?) -> some View {
+    private func list(_ node: Markup, start: Int?, isStreamTail: Bool) -> some View {
         VStack(alignment: .leading, spacing: styleSheet.listSpacing) {
             ForEach(Array(node.children.enumerated()), id: \.offset) { index, child in
                 if let item = child as? Markdown.ListItem {
@@ -1066,8 +1079,9 @@ public struct SmoothMarkdownView: View {
                                 .fixedSize(horizontal: true, vertical: false)
                                 .frame(minWidth: styleSheet.listIndent, alignment: .leading)
                             VStack(alignment: .leading, spacing: styleSheet.listSpacing) {
-                                ForEach(Array(item.children.enumerated()), id: \.offset) { _, blockNode in
-                                    block(blockNode)
+                                ForEach(Array(item.children.enumerated()), id: \.offset) { childIndex, blockNode in
+                                    block(blockNode, isStreamTail: isStreamTail && index == node.childCount - 1 &&
+                                          childIndex == item.childCount - 1)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1326,7 +1340,7 @@ public struct SmoothMarkdownView: View {
         case lineBreak
     }
 
-    private func inlineView(_ node: Markup) -> AnyView {
+    private func inlineView(_ node: Markup, isStreamTail: Bool = false) -> AnyView {
         let runs = InlineContent.runs(in: node, enableHTML: enableHTML, plugins: plugins,
                                       hasCustomBuilder: builderRegistry == nil ? nil : { child in hasCustomBuilder(child) },
                                       hasCustomPluginBuilder: hasCustomPluginBuilder)
@@ -1347,7 +1361,7 @@ public struct SmoothMarkdownView: View {
             return AnyView(ReaderSelectionTextView(document: document, styleSheet: styleSheet,
                                                    onLinkTap: onLinkTap, onTextLongPress: onTextLongPress,
                                                    selectable: selectable, onCharacterTap: nil,
-                                                   useEnhancedComponents: useEnhancedComponents))
+                                                   useEnhancedComponents: useEnhancedComponents, isStreamTail: isStreamTail))
         }
         #endif
         let hasImage = runs.contains { if case .image = $0 { return true }; return false }
@@ -1366,7 +1380,7 @@ public struct SmoothMarkdownView: View {
             return false
         }
         if !hasImage && !hasFootnote && !hasMath && !hasPlugin && !hasDetails && !hasCustom && !hasCustomHTMLStyle {
-            return AnyView(inline(runs))
+            return AnyView(inline(runs).markdownShimmerText(isStreamTail))
         }
         if !hasImage && !hasMath && !hasPlugin && !hasDetails && !hasCustom && !hasCustomFootnote && !hasCustomHTMLStyle {
             var result = SwiftUI.Text("")
@@ -1378,7 +1392,7 @@ public struct SmoothMarkdownView: View {
                 case .image, .math, .plugin, .custom, .details: break
                 }
             }
-            return AnyView(result)
+            return AnyView(result.markdownShimmerText(isStreamTail))
         }
         var pieces: [FlowPiece] = []
         for run in runs {
