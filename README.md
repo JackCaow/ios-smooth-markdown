@@ -93,11 +93,14 @@ struct ReplyView: View {
             },
             scrollable: false
         )
+        .streamingTailShimmer()
     }
 }
 ```
 
 Pass an `AsyncSequence<String>` of Markdown chunks. The view accumulates updates with a 50 ms default throttle. Change `streamID` when replacing an active stream to clear the previous content.
+
+Use the optional `.streamingTailShimmer()` modifier to animate the last native prose line as chunks are published. The effect stops on completion and respects Reduce Motion. It applies to paragraphs and headings rendered as native SwiftUI Text on iOS 18 or later, and to paragraphs rendered through the built-in TextKit block reader on iOS 17 or later.
 
 ### Edit Markdown
 

@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Appends incoming chunks and renders the accumulated Markdown document.
 public struct StreamMarkdownView<Chunks: AsyncSequence>: View where Chunks.Element == String {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.markdownResources) private var inheritedResources
     @Environment(\.markdownStrings) private var inheritedStrings
     private let configuredResources: MarkdownResourceOptions?
@@ -42,6 +43,8 @@ public struct StreamMarkdownView<Chunks: AsyncSequence>: View where Chunks.Eleme
     @StateObject private var accumulator: StreamMarkdownAccumulator
     @State private var activeIdentity: StreamTaskIdentity? = nil
     @State private var streamError: Error? = nil
+    @State private var isReceivingChunks = false
+    private var tailShimmerEnabled = false
 
     public init(
         chunks: Chunks,
@@ -110,6 +113,14 @@ public struct StreamMarkdownView<Chunks: AsyncSequence>: View where Chunks.Eleme
         _accumulator = StateObject(wrappedValue: StreamMarkdownAccumulator(throttleMillis: throttleMillis, enableHTML: enableHTML))
     }
 
+    /// Highlights the final native prose line while the stream is receiving chunks.
+    /// The default is disabled. Reduce Motion always disables the effect.
+    public func streamingTailShimmer(_ enabled: Bool = true) -> Self {
+        var view = self
+        view.tailShimmerEnabled = enabled
+        return view
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if activeIdentity == taskIdentity, let streamError, let errorBuilder {
@@ -129,6 +140,8 @@ public struct StreamMarkdownView<Chunks: AsyncSequence>: View where Chunks.Eleme
                                    selectionController: selectionController,
                                    enableCrossBlockSelection: enableCrossBlockSelection,
                                    scrollable: scrollable, resourceOptions: resourceOptions, strings: strings)
+                    .environment(\.markdownStreamingTailShimmer,
+                                 tailShimmerEnabled && isReceivingChunks && !reduceMotion)
             }
         }
         .environment(\.markdownStreamSnapshot, accumulator.renderSnapshot)
@@ -141,12 +154,17 @@ public struct StreamMarkdownView<Chunks: AsyncSequence>: View where Chunks.Eleme
             let generation = accumulator.generation
             streamError = nil
             activeIdentity = taskIdentity
+            isReceivingChunks = true
+            defer {
+                if accumulator.isCurrent(generation) { isReceivingChunks = false }
+            }
             do {
                 for try await chunk in chunks {
                     if Task.isCancelled { break }
                     accumulator.append(chunk, for: generation)
                 }
                 if !Task.isCancelled && accumulator.isCurrent(generation) {
+                    isReceivingChunks = false
                     let published = await accumulator.finishAndWait(for: generation)
                     if published && !Task.isCancelled && accumulator.isCurrent(generation) {
                         onComplete?(accumulator.visibleText)
@@ -166,7 +184,10 @@ public struct StreamMarkdownView<Chunks: AsyncSequence>: View where Chunks.Eleme
             accumulator.prepareRenderer(plugins: plugins, enableHTML: enableHTML, background: true)
         }
         .onChange(of: enableHTML) { _, enabled in accumulator.setHTML(enabled) }
-        .onDisappear { accumulator.cancel() }
+        .onDisappear {
+            isReceivingChunks = false
+            accumulator.cancel()
+        }
     }
 
     private var taskIdentity: StreamTaskIdentity {

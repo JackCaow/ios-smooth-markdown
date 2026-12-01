@@ -12,6 +12,7 @@ private let externalLinkCueAttribute = NSAttributedString.Key("SmoothMarkdownExt
 @available(iOS 17.0, *)
 struct ReaderSelectionTextView: UIViewRepresentable {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.markdownStrings) private var strings
     @Environment(\.readerTextSelectionMenuBuilder) private var textSelectionMenuBuilder
     let document: ReaderSelectionDocument
@@ -22,6 +23,7 @@ struct ReaderSelectionTextView: UIViewRepresentable {
     /// Used by a range spanning a visual block to place a UTF-16 text endpoint.
     let onCharacterTap: ((Int) -> Void)?
     var useEnhancedComponents: Bool = false
+    var isStreamTail = false
 
     private var quotePadding: EdgeInsets {
         let base = styleSheet.blockquotePadding
@@ -98,7 +100,8 @@ struct ReaderSelectionTextView: UIViewRepresentable {
         else if onTextLongPress == nil { view.isSelectable = selectable }
         view.accessibilityCustomActions = selectionAccessibilityActions(for: view)
         let built = attributedContent(traits: MarkdownTypography.traits(for: dynamicTypeSize))
-        if !view.attributedText.isEqual(to: built.text) {
+        let contentChanged = !view.attributedText.isEqual(to: built.text)
+        if contentChanged {
             view.attributedText = built.text
             view.isSelectable = selectable && onTextLongPress == nil && onCharacterTap == nil
             view.invalidateIntrinsicContentSize()
@@ -107,6 +110,10 @@ struct ReaderSelectionTextView: UIViewRepresentable {
         view.ruleRegions = built.ruleRegions
         view.headingRegions = built.headingRegions
         applyDecorationStyles(to: view)
+        view.setTailShimmer(
+            enabled: isStreamTail && document.lines.last?.kind != .rule,
+            color: colorScheme == .dark ? .black : .white,
+            contentChanged: contentChanged)
     }
 
     /// Shared by grouped selection and whole-document selection hosts.
@@ -513,6 +520,31 @@ class QuoteTextView: UITextView {
     var quotePadding = EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16) { didSet { setNeedsDisplay() } }
     var designTokens = MarkdownDesignTokens() { didSet { setNeedsDisplay() } }
     var enhancedBlockquotes = false { didSet { setNeedsDisplay() } }
+    private var tailShimmer: StreamingTailGlyphOverlay?
+
+    func setTailShimmer(enabled: Bool, color: UIColor, contentChanged: Bool) {
+        guard enabled else {
+            tailShimmer?.layer.removeFromSuperlayer()
+            tailShimmer = nil
+            return
+        }
+        if let tailShimmer {
+            guard contentChanged || tailShimmer.color != color else { return }
+            tailShimmer.color = color
+            tailShimmer.invalidate()
+        } else {
+            let shimmer = StreamingTailGlyphOverlay()
+            shimmer.color = color
+            layer.addSublayer(shimmer.layer)
+            tailShimmer = shimmer
+        }
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        tailShimmer?.update(in: self)
+    }
 
     @objc func selectAllReaderText() -> Bool {
         guard textStorage.length > 0 else { return false }
