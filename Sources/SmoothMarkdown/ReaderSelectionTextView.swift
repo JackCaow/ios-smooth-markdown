@@ -112,7 +112,7 @@ struct ReaderSelectionTextView: UIViewRepresentable {
         applyDecorationStyles(to: view)
         view.setTailShimmer(
             enabled: isStreamTail && document.lines.last?.kind != .rule,
-            color: colorScheme == .dark ? .black : .white,
+            shade: streamingTailShade(dark: colorScheme == .dark),
             contentChanged: contentChanged)
     }
 
@@ -522,19 +522,20 @@ class QuoteTextView: UITextView {
     var enhancedBlockquotes = false { didSet { setNeedsDisplay() } }
     private var tailShimmer: StreamingTailGlyphOverlay?
 
-    func setTailShimmer(enabled: Bool, color: UIColor, contentChanged: Bool) {
+    func setTailShimmer(enabled: Bool, shade: UIColor, contentChanged: Bool) {
         guard enabled else {
+            tailShimmer?.hide()
             tailShimmer?.layer.removeFromSuperlayer()
             tailShimmer = nil
             return
         }
         if let tailShimmer {
-            guard contentChanged || tailShimmer.color != color else { return }
-            tailShimmer.color = color
+            guard contentChanged || tailShimmer.shade != shade else { return }
+            tailShimmer.shade = shade
             tailShimmer.invalidate()
         } else {
             let shimmer = StreamingTailGlyphOverlay()
-            shimmer.color = color
+            shimmer.shade = shade
             layer.addSublayer(shimmer.layer)
             tailShimmer = shimmer
         }
