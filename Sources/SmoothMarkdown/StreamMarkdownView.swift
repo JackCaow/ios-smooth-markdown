@@ -164,10 +164,12 @@ public struct StreamMarkdownView<Chunks: AsyncSequence>: View where Chunks.Eleme
                     accumulator.append(chunk, for: generation)
                 }
                 if !Task.isCancelled && accumulator.isCurrent(generation) {
-                    isReceivingChunks = false
                     let published = await accumulator.finishAndWait(for: generation)
                     if published && !Task.isCancelled && accumulator.isCurrent(generation) {
                         onComplete?(accumulator.visibleText)
+                        if tailShimmerEnabled && !reduceMotion {
+                            try? await Task.sleep(for: .milliseconds(streamingTailFadeMillis))
+                        }
                     }
                 }
             } catch is CancellationError {
