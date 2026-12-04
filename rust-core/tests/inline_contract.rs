@@ -108,6 +108,21 @@ fn gfm_autolink_trims_entity_suffix_and_unbalanced_parentheses() {
     );
 }
 #[test]
+fn explicit_links_take_precedence_over_bare_autolinks_in_labels() {
+    assert_eq!(
+        render("[https://example.test/mr/2437](https://example.test/mr/2437) review this MR", true),
+        "<p><a href=\"https://example.test/mr/2437\">https://example.test/mr/2437</a> review this MR</p>\n"
+    );
+    assert_eq!(
+        render("[~~https://example.test~~](https://target.test) https://bare.test", true),
+        "<p><a href=\"https://target.test\"><del>https://example.test</del></a> <a href=\"https://bare.test\">https://bare.test</a></p>\n"
+    );
+    assert_eq!(
+        render("[<https://example.test>](target)", true),
+        "<p>[<a href=\"https://example.test\">https://example.test</a>](target)</p>\n"
+    );
+}
+#[test]
 fn html_scanner_accepts_attributes_and_retains_invalid_tags_as_text() {
     assert_eq!(
         render("a <x a='😀' b=foo> c", false),
