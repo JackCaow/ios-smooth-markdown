@@ -21,15 +21,15 @@ targets: [
 ]
 ```
 
-Add this to your `Podfile`, then run `pod install --repo-update`:
+Add this to your `Podfile`, then run `pod install`. CocoaPods Trunk is [read-only](https://blog.cocoapods.org/CocoaPods-Specs-Repo/), so install new releases directly from their Git tags.
 
 ```ruby
-pod 'SmoothMarkdown', '~> 0.6.4'
+pod 'SmoothMarkdown', :git => 'https://github.com/JackCaow/ios-smooth-markdown.git', :tag => '0.6.4'
 ```
 
-The `Demo` app is for exploration and is not required by the package. If your network cannot access the default CocoaPods CDN, use the official Git Specs source: `source 'https://github.com/CocoaPods/Specs.git'`. See the [release verification](https://github.com/JackCaow/ios-smooth-markdown/releases/tag/0.6.4).
+See the [0.6.4 release notes](https://github.com/JackCaow/ios-smooth-markdown/releases/tag/0.6.4).
 
-For parsing and HTML export without UI frameworks, choose the `SmoothMarkdownCore` SwiftPM product and `import SmoothMarkdownCore`. For CocoaPods, use `pod 'SmoothMarkdown/Core', '~> 0.6.4'` and `import SmoothMarkdown`. The default pod subspec includes UI and its Core dependency. Both distributions include the owned static XCFramework; neither downloads an external parser dependency. CocoaPods supports iOS 17+. For macOS 14+, use SwiftPM, which includes both Apple Silicon and Intel slices.
+For parsing and HTML export without UI frameworks, choose the `SmoothMarkdownCore` SwiftPM product and `import SmoothMarkdownCore`. For CocoaPods, use `SmoothMarkdown/Core` in the Git tag declaration and `import SmoothMarkdown`. The default pod subspec includes UI and its Core dependency. Both distributions include the owned static XCFramework; neither downloads an external parser dependency. CocoaPods supports iOS 17+. For macOS 14+, use SwiftPM, which includes both Apple Silicon and Intel slices.
 
 ### SVG and math
 
