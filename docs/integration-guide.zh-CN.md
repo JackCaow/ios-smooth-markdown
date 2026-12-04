@@ -8,7 +8,7 @@ SwiftPM 发布版本：`0.6.4`。
 
 | 接入目标 | 使用方式 |
 | --- | --- |
-| 稳定版本 | SwiftPM Exact Version `0.6.4`，或公共 CocoaPods `0.6.4` |
+| 稳定版本 | SwiftPM Exact Version `0.6.4`，或通过 Git 标签安装 CocoaPods `0.6.4` |
 | 团队与 CI 固定依赖 | 提交 `Package.resolved` 或 `Podfile.lock` |
 
 `0.6.4` 修复了 Markdown 链接以 URL 作为标签时重复显示和露出括号的问题，保留链接目标与原文。
@@ -56,13 +56,13 @@ Swift package 的依赖声明：
 platform :ios, '17.0'
 
 target 'YourApp' do
-  pod 'SmoothMarkdown', '~> 0.6.4'
+  pod 'SmoothMarkdown', :git => 'https://github.com/JackCaow/ios-smooth-markdown.git', :tag => '0.6.4'
 end
 ```
 
-执行 `pod install --repo-update`，之后打开应用的 `.xcworkspace`。默认安装 UI 和它的 Core 依赖，模块名同样是 `SmoothMarkdown`。不要在同一应用 target 内同时安装 SwiftPM 和 CocoaPods 的这份库，以免重复链接。
+执行 `pod install`，之后打开应用的 `.xcworkspace`。默认安装 UI 和它的 Core 依赖，模块名同样是 `SmoothMarkdown`。不要在同一应用 target 内同时安装 SwiftPM 和 CocoaPods 的这份库，以免重复链接。
 
-本机发布验收时 CocoaPods CDN 返回 `403`，通过官方 Git Specs 源完成了安装与编译。遇到同类访问问题，可在 Podfile 顶部添加 `source 'https://github.com/CocoaPods/Specs.git'`；该源是 CocoaPods 官方公共索引，库依赖仍只写 Pod 名，不需要 `:git` 或 `:path`。
+CocoaPods Trunk 自 2026 年 12 月 2 日起只读，新版本通过上面的 Git 标签安装。[CocoaPods 官方说明](https://blog.cocoapods.org/CocoaPods-Specs-Repo/)
 
 ## 3 最小阅读页面
 
@@ -286,7 +286,7 @@ Core 使用 Foundation 和随包提供的静态 Rust 解析器，无 SwiftUI、U
 CocoaPods 只安装 Core：
 
 ```ruby
-pod 'SmoothMarkdown/Core', '~> 0.6.4'
+pod 'SmoothMarkdown/Core', :git => 'https://github.com/JackCaow/ios-smooth-markdown.git', :tag => '0.6.4'
 ```
 
 CocoaPods Core 的模块名是 `SmoothMarkdown`，代码应 `import SmoothMarkdown`；它与 SwiftPM 的独立 Core 模块导入名不同。
