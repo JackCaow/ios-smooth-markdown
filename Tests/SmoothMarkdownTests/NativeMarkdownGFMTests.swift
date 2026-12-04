@@ -3,6 +3,23 @@ import XCTest
 @testable import SmoothMarkdown
 
 final class NativeMarkdownGFMTests: XCTestCase {
+    func testURLLabelProducesOneLinkAndKeepsSource() throws {
+        let url = "https://example.test/mr/2437"
+        let linkSource = "[\(url)](\(url))"
+        let source = "😀 \(linkSource) review this MR"
+        let document = MarkdownSyntax.parse(source)
+        let paragraph = try XCTUnwrap(document.children.first as? Paragraph)
+        XCTAssertEqual(paragraph.children.count, 3)
+        let link = try XCTUnwrap(paragraph.children.dropFirst().first as? Markdown.Link)
+        XCTAssertEqual(link.destination, url)
+        XCTAssertEqual((link.children.first as? Markdown.Text)?.string, url)
+        XCTAssertEqual(link.format(), linkSource)
+        XCTAssertEqual((paragraph.children.last as? Markdown.Text)?.string, " review this MR")
+        let reader = try XCTUnwrap(ReaderSelectionDocument.compose(document.children, enableHTML: false, plugins: nil))
+        XCTAssertEqual(reader.copiedText, "😀 \(url) review this MR")
+        XCTAssertEqual(reader.lines.flatMap(\.runs).compactMap(\.style.link), [try XCTUnwrap(URL(string: url))])
+    }
+
     func testFilteredHTMLInsideQuoteUsesProjectedLiteral() {
         let source = "> <script>\n> x\n> </script>\n"
         XCTAssertEqual(NativeMarkdownHTMLTestRenderer.render(NativeMarkdownASTParser().parse(source)),

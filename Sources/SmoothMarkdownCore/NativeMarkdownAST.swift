@@ -714,7 +714,8 @@ public struct NativeMarkdownASTParser {
 
     private func inline(_ source: String, offset: Int,
                         references: [String: Reference], trimTrailingWhitespace: Bool = false,
-                        trimLeadingWhitespace: Bool = false) -> [NativeMarkdownNode] {
+                        trimLeadingWhitespace: Bool = false,
+                        allowBareAutolinks: Bool = true) -> [NativeMarkdownNode] {
         let characters = Array(source)
         var utf16Positions = [Int](repeating: 0, count: characters.count + 1)
         for position in characters.indices {
@@ -734,14 +735,17 @@ public struct NativeMarkdownASTParser {
         }
         func append(_ kind: NativeMarkdownNode.Kind, start: Int, end: Int,
                     contentStart: Int? = nil, contentEnd: Int? = nil,
-                    parseContent: Bool = true, title: String? = nil) {
+                    parseContent: Bool = true, title: String? = nil,
+                    parsedChildren: [NativeMarkdownNode]? = nil) {
             let spelling = String(characters[start..<end])
             let children: [NativeMarkdownNode]
-            if let contentStart, let contentEnd {
+            if let parsedChildren {
+                children = parsedChildren
+            } else if let contentStart, let contentEnd {
                 let content = String(characters[contentStart..<contentEnd])
                 if parseContent {
                     children = inline(content, offset: offset + utf16Offset(contentStart),
-                                      references: references)
+                                      references: references, allowBareAutolinks: allowBareAutolinks)
                 } else {
                     children = [.init(kind: .text, source: content,
                                       sourceRange: NSRange(location: offset + utf16Offset(contentStart),
@@ -756,6 +760,10 @@ public struct NativeMarkdownASTParser {
         }
         func flushPlain(until end: Int) {
             if plainStart < end { append(.text, start: plainStart, end: end) }
+        }
+        func containsLink(_ node: NativeMarkdownNode) -> Bool {
+            if case .link = node.kind { return true }
+            return node.children.contains(where: containsLink)
         }
         func closing(_ marker: [Character], after start: Int) -> Int? {
             guard !marker.isEmpty, start < characters.count else { return nil }
@@ -967,7 +975,7 @@ public struct NativeMarkdownASTParser {
                     index += length; plainStart = index; continue
                 }
             }
-            if enableGFM, (index == 0 || characters[index - 1].isWhitespace ||
+            if enableGFM, allowBareAutolinks, (index == 0 || characters[index - 1].isWhitespace ||
                 "*_~(".contains(characters[index - 1])),
                let autolink = bareAutolink(in: characters, at: index) {
                 flushPlain(until: index)
@@ -1025,17 +1033,15 @@ public struct NativeMarkdownASTParser {
                         destination = match?.destination
                         title = match?.title
                     }
-                    let labelChildren = inline(label, offset: offset + utf16Offset(open + 1),
-                                               references: references)
-                    let containsLink = labelChildren.contains { child in
-                        if case .link = child.kind { return true }
-                        return child.children.contains { if case .link = $0.kind { return true }; return false }
-                    }
-                    if let destination, image || !containsLink {
-                        flushPlain(until: index)
-                        append(image ? .image(destination) : .link(destination), start: index,
-                               end: end, contentStart: open + 1, contentEnd: close, title: title)
-                        index = end; plainStart = index; continue
+                    if let destination {
+                        let labelChildren = inline(label, offset: offset + utf16Offset(open + 1),
+                                                   references: references, allowBareAutolinks: allowBareAutolinks && image)
+                        if image || !labelChildren.contains(where: containsLink) {
+                            flushPlain(until: index)
+                            append(image ? .image(destination) : .link(destination), start: index,
+                                   end: end, title: title, parsedChildren: labelChildren)
+                            index = end; plainStart = index; continue
+                        }
                     }
                 }
             }

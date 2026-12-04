@@ -89,11 +89,20 @@ struct Parser<'a> {
     options: Options,
     positions: Vec<u32>,
     depth: usize,
+    allow_bare_autolinks: bool,
     hooks: Option<&'a dyn crate::hooks::Hooks>,
     hook_units: Vec<u16>,
 }
 impl<'a> Parser<'a> {
-    fn new(s: &'a str, offset: u32, refs: &'a References, options: Options, depth: usize, hooks: Option<&'a dyn crate::hooks::Hooks>) -> Self {
+    fn new(
+        s: &'a str,
+        offset: u32,
+        refs: &'a References,
+        options: Options,
+        depth: usize,
+        allow_bare_autolinks: bool,
+        hooks: Option<&'a dyn crate::hooks::Hooks>,
+    ) -> Self {
         let mut positions = vec![0; s.len() + 1];
         let mut at = 0;
         for (i, c) in s.char_indices() {
@@ -108,6 +117,7 @@ impl<'a> Parser<'a> {
             options,
             positions,
             depth,
+            allow_bare_autolinks,
             hooks,
             hook_units: if hooks.is_some() { s.encode_utf16().collect() } else { Vec::new() },
         }
@@ -125,13 +135,14 @@ impl<'a> Parser<'a> {
         n.literal = Some(decode_text(&n.source));
         n
     }
-    fn children(&self, start: usize, end: usize) -> Vec<Node> {
+    fn label_children(&self, start: usize, end: usize, image: bool) -> Vec<Node> {
         parse_depth(
             &self.s[start..end],
             self.offset + self.positions[start],
             self.refs,
             self.options,
             self.depth + 1,
+            self.allow_bare_autolinks && image,
             self.hooks,
         )
     }
@@ -452,6 +463,7 @@ impl<'a> Parser<'a> {
                 }
             }
             if self.options.gfm
+                && self.allow_bare_autolinks
                 && (i == 0
                     || self.s[..i]
                         .chars()
@@ -534,7 +546,8 @@ impl<'a> Parser<'a> {
                         }
                     }
                     if let Some((destination, title, next)) = target {
-                        let children = self.children(open + 1, close);
+                        // An explicit link owns its label. Only explicit nested links disqualify it.
+                        let children = self.label_children(open + 1, close, image);
                         if image || !children.iter().any(contains_link) {
                             end = next;
                             flush!(i);
@@ -569,7 +582,7 @@ pub fn parse(source: &str, offset: u32, refs: &References, options: Options) -> 
     parse_with_hooks(source, offset, refs, options, None)
 }
 pub fn parse_with_hooks(source: &str, offset: u32, refs: &References, options: Options, hooks: Option<&dyn crate::hooks::Hooks>) -> Vec<Node> {
-    parse_depth(source,offset,refs,options,0,hooks)
+    parse_depth(source, offset, refs, options, 0, true, hooks)
 }
 fn parse_depth(
     source: &str,
@@ -577,6 +590,7 @@ fn parse_depth(
     refs: &References,
     options: Options,
     depth: usize,
+    allow_bare_autolinks: bool,
     hooks: Option<&dyn crate::hooks::Hooks>,
 ) -> Vec<Node> {
     // Bound malformed/adversarial nesting without overflowing the native call stack.
@@ -585,7 +599,7 @@ fn parse_depth(
         n.literal = Some(decode_text(source));
         return vec![n];
     }
-    Parser::new(source, offset, refs, options, depth, hooks).parse()
+    Parser::new(source, offset, refs, options, depth, allow_bare_autolinks, hooks).parse()
 }
 fn contains_link(n: &Node) -> bool {
     n.kind == Kind::Link || n.children.iter().any(contains_link)
